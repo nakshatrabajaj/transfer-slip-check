@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Transfer Slip Check</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: two inputs on top (tracker, slip), counts next, then one ledger per tracker tab. */
+:root {
+  --bg: #f1f4f3;
+  --surface: #ffffff;
+  --ink: #16201f;
+  --muted: #5a6866;
+  --line: #d6dedc;
+  --accent: #0d5f66;
+  --accent-ink: #ffffff;
+  --accent-soft: #e0eeee;
+  --done: #2c7449;
+  --done-bg: #e3f1e8;
+  --check: #8f5400;
+  --check-bg: #fbedd0;
+  --miss: #a1362d;
+  --miss-bg: #f8e3e0;
+  --font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", "Segoe UI", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101615; --surface: #18201f; --ink: #e5ecea; --muted: #94a4a1; --line: #2a3634;
+    --accent: #56c2c9; --accent-ink: #06282b; --accent-soft: #15302f;
+    --done: #74d19b; --done-bg: #16301f; --check: #f1bb5e; --check-bg: #382b10; --miss: #f18f85; --miss-bg: #391c19;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101615; --surface: #18201f; --ink: #e5ecea; --muted: #94a4a1; --line: #2a3634;
+  --accent: #56c2c9; --accent-ink: #06282b; --accent-soft: #15302f;
+  --done: #74d19b; --done-bg: #16301f; --check: #f1bb5e; --check-bg: #382b10; --miss: #f18f85; --miss-bg: #391c19;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 400 15px/1.5 var(--font-body); }
+.page { max-width: 1180px; margin: 0 auto; padding: 28px 20px 64px; display: flex; flex-direction: column; gap: 22px; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .005em; }
+h1 { font-size: 30px; line-height: 1.15; }
+h2 { font-size: 19px; }
+h3 { font-size: 19px; }
+p { margin: 0; }
+a { color: var(--accent); }
+.lede { color: var(--muted); max-width: 66ch; margin-top: 6px; }
+.mono { font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+
+.inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.step { font-family: var(--font-mono); font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.status { display: flex; gap: 8px; align-items: baseline; }
+.status::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); transform: translateY(-1px); }
+.status[data-kind="ok"]::before { background: var(--done); }
+.status[data-kind="busy"]::before { background: var(--check); animation: pulse 1.1s ease-in-out infinite; }
+.status[data-kind="error"]::before { background: var(--miss); }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .status[data-kind="busy"]::before { animation: none; } }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px; white-space: nowrap; }
+.chip b { font-weight: 500; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+button, .filebtn { font: 500 14px/1 var(--font-body); border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 9px 14px; cursor: pointer; }
+button:hover, .filebtn:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, a:focus-visible, .dropzone:focus-within, .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fallback { border-top: 1px dashed var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+input[type="file"] { font: inherit; font-size: 13px; color: var(--muted); max-width: 100%; }
+.dropzone { border: 1.5px dashed var(--line); border-radius: 9px; padding: 22px 16px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; background: var(--bg); cursor: pointer; }
+.dropzone.over { border-color: var(--accent); background: var(--accent-soft); }
+.dropzone strong { font-weight: 600; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.tile { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); line-height: 1.2; }
+.tile .n { font: 600 30px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.tile .l { font-size: 13px; color: var(--muted); font-weight: 400; }
+.tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tile[data-filter="tick"] .n { color: var(--accent); }
+.tile[data-filter="done"] .n { color: var(--done); }
+.tile[data-filter="check"] .n { color: var(--check); }
+.tile[data-filter="missing"] .n { color: var(--miss); }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+
+.tab { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.tabhead { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.tabhead .counts { color: var(--muted); font-size: 14px; }
+.tabhead a { margin-left: auto; font-size: 14px; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 760px; table-layout: fixed; }
+td { overflow-wrap: anywhere; }
+col.c-cell { width: 96px; } col.c-action { width: 132px; } col.c-tracker { width: 29%; } col.c-slip { width: 31%; }
+col.m-no { width: 92px; } col.m-product { width: 22%; } col.m-batch { width: 112px; } col.m-party { width: 24%; }
+th { text-align: left; font: 500 12px/1.3 var(--font-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td:first-child, th:first-child { padding-left: 18px; }
+tr[data-action="tick"] td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+tr[data-action="check"] td:first-child { box-shadow: inset 3px 0 0 var(--check); }
+tr[data-action="done"] .name, tr[data-action="done"] .cell { color: var(--muted); }
+.cell { font: 500 14px/1 var(--font-mono); display: inline-block; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; text-decoration: none; white-space: nowrap; background: var(--bg); color: var(--ink); }
+a.cell:hover { border-color: var(--accent); color: var(--accent); }
+.pill { display: inline-block; font-size: 12.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.pill[data-action="tick"] { background: var(--accent); color: var(--accent-ink); }
+.pill[data-action="done"] { background: var(--done-bg); color: var(--done); }
+.pill[data-action="check"] { background: var(--check-bg); color: var(--check); }
+.pill[data-action="missing"] { background: var(--miss-bg); color: var(--miss); }
+.name { font-weight: 600; }
+.stack { display: flex; flex-direction: column; gap: 2px; }
+.stack + .stack { margin-top: 8px; padding-top: 8px; border-top: 1px dotted var(--line); }
+.note { color: var(--muted); font-size: 13.5px; }
+ul.hints { margin: 0; padding-left: 16px; color: var(--muted); font-size: 13.5px; }
+.empty { padding: 16px 18px; color: var(--muted); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Transfer Slip Check</h1>
+    <p class="lede">Upload the day's transfer slip. Each product is looked up in the CRM Status Sheet by batch number and brand, so you can see its tab and row and whether the Completed column is already ticked.</p>
+  </header>
+
+  <section class="inputs" aria-label="Files">
+    <div class="card" id="trackerCard">
+      <span class="step">Step 1</span>
+      <h2>CRM Status Sheet</h2>
+      <p class="status" id="trackerStatus" data-kind="busy" role="status" aria-live="polite">Loading the tracker…</p>
+      <div class="chips" id="trackerTabs"></div>
+      <div class="actions">
+        <button type="button" id="reloadBtn">Reload tracker</button>
+        <a id="sheetLink" href="https://docs.google.com/spreadsheets/d/1I4HQkxKepmkZS2C42h7W995bk1kgRTNqmGG0tDgReWU/edit" target="_blank" rel="noopener noreferrer">Open the sheet</a>
+      </div>
+      <div class="fallback" id="trackerFallback" hidden>
+        <label class="small" for="trackerFile">Or use an Excel copy of the tracker. In Google Sheets choose File, Download, Microsoft Excel (.xlsx), then pick that file here.</label>
+        <input type="file" id="trackerFile" accept=".xlsx">
+      </div>
+    </div>
+
+    <div class="card" id="slipCard">
+      <span class="step">Step 2</span>
+      <h2>Transfer slip</h2>
+      <label class="dropzone" id="dropzone" for="slipFile">
+        <strong>Drop the transfer slip Excel file here</strong>
+        <span class="muted small">The FINAMAN ERP export with P_NAME and BATCH_NO columns.</span>
+        <input type="file" id="slipFile" accept=".xlsx,.xls,.csv">
+      </label>
+      <p class="status" id="slipStatus" data-kind="idle" role="status" aria-live="polite">No slip uploaded yet.</p>
+    </div>
+  </section>
+
+  <section id="results" hidden aria-label="Results">
+    <div class="page" style="padding:0;gap:16px">
+      <div class="tiles" id="tiles"></div>
+      <div class="toolbar">
+        <button type="button" class="primary" id="downloadBtn" hidden>Download Excel</button>
+        <button type="button" id="copyBtn">Copy table</button>
+        <span class="small muted" id="toolMsg" role="status" aria-live="polite"></span>
+      </div>
+      <p class="small muted">A tracker batch without the slip's last letter counts as the same batch when the brand also matches, for example B26K017 in the tracker and B26K017C on the slip. Press a cell such as R901 to open the sheet at that cell.</p>
+      <div id="tabSections" class="page" style="padding:0;gap:16px"></div>
+      <section class="tab" id="missingSection">
+        <div class="tabhead"><h3>Not in the tracker</h3><span class="counts" id="missingCount"></span></div>
+        <div class="tablewrap"><table>
+          <colgroup><col class="m-no"><col class="m-product"><col class="m-batch"><col class="m-party"><col></colgroup>
+          <thead><tr><th>Slip no.</th><th>Product</th><th>Batch</th><th>Party</th><th>Where to look</th></tr></thead>
+          <tbody id="missingBody"></tbody>
+        </table></div>
+      </section>
+    </div>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha512-r22gChDnGvBylk90+2e/ycr3RVrDi8DIOkIGNhJlKfuyQM4tIRAI062MaV8sfjQKYVGjOBaZBOA87z+IhZE9DA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="matcher.js"></script>
+<script>
+(function () {
+  'use strict';
+  var SHEET_ID = '1I4HQkxKepmkZS2C42h7W995bk1kgRTNqmGG0tDgReWU';
+  var SHEET_URL = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/edit';
+  var EXPORT_URL = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/export?format=xlsx';
+  /* Tab ids for links straight to a cell. A tab added later simply gets no link. */
+  var GIDS = { 'Gaurav': '240299874', 'Shrishti': '842064536', 'Yash': '947043231', 'Riya': '0', 'Pooja Shukla': '1841438612',
+    'Pooja Shukla Jaiwik': '919622328', 'Pihu': '532937904', 'Pooja Shukla Olcare': '254165571', 'Aditi Cubit': '2031475166' };
+  var DRIVE = 'Google Drive', TOOL = 'download_file_content';
+  var XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  var M = window.SlipMatcher;
+  var state = { mcp: null, downloads: null, tracker: null, slip: null, outcome: null, groups: [], filter: 'all', standalone: !window.claude };
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, props, kids) {
+    var n = document.createElement(tag), k;
+    if (props) for (k in props) {
+      if (k === 'text') n.textContent = props[k];
+      else if (k === 'class') n.className = props[k];
+      else if (k.indexOf('data-') === 0 || k.indexOf('aria-') === 0 || k === 'href' || k === 'target' || k === 'rel' || k === 'type') n.setAttribute(k, props[k]);
+      else n[k] = props[k];
+    }
+    (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return n;
+  }
+  function setStatus(id, kind, msg) { var n = $(id); n.setAttribute('data-kind', kind); n.textContent = msg; }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function fmt(v) {
+    if (v instanceof Date) return isNaN(v) ? '' : pad(v.getDate()) + '/' + pad(v.getMonth() + 1) + '/' + v.getFullYear();
+    return M.text(v);
+  }
+  function clock(d) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function num(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+  /* ---------- reading workbooks ---------- */
+  function readWorkbook(bytes) { return XLSX.read(bytes, { type: 'array', cellDates: true }); }
+  function grid(ws) { return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true }); }
+
+  function parseTracker(wb) {
+    var tabs = [];
+    wb.SheetNames.forEach(function (name, i) {
+      var meta = wb.Workbook && wb.Workbook.Sheets && wb.Workbook.Sheets[i];
+      var ws = wb.Sheets[name];
+      if ((meta && meta.Hidden) || !ws || !ws['!ref']) return;
+      var ref = XLSX.utils.decode_range(ws['!ref']), g = grid(ws), head = -1, labels = [];
+      for (var r = 0; r < Math.min(g.length, 20); r++) {
+        labels = g[r].map(function (v) { return fmt(v).toLowerCase(); });
+        if (labels.indexOf('brand name') >= 0 && labels.indexOf('completed') >= 0) { head = r; break; }
+      }
+      if (head < 0) return;
+      var col = { brand: labels.indexOf('brand name'), company: labels.indexOf('company name'), completed: labels.lastIndexOf('completed'),
+        stage: labels.indexOf('remarks for himanshu'), section: labels.indexOf('section'), batch: -1, delivery: [] };
+      labels.forEach(function (l, c) {
+        if (col.batch < 0 && l.indexOf('batch') === 0) col.batch = c;
+        if (l.indexOf('delivery date') === 0) col.delivery.push(c);
+      });
+      if (col.batch < 0) return;
+      if (col.section < 0 && labels[col.batch + 1] === '') col.section = col.batch + 1;
+      var rows = [];
+      for (r = head + 1; r < g.length; r++) {
+        var x = g[r], brand = fmt(x[col.brand]), batch = fmt(x[col.batch]);
+        if ((!brand && !batch) || brand.toLowerCase() === 'brand name') continue;
+        var delivery = '';
+        col.delivery.forEach(function (c) { var d = fmt(x[c]); if (d) delivery = d; });
+        rows.push({ row: ref.s.r + r + 1, brand: brand, batch: batch, company: col.company >= 0 ? fmt(x[col.company]) : '',
+          section: col.section >= 0 ? fmt(x[col.section]) : '', completed: fmt(x[col.completed]),
+          stage: col.stage >= 0 ? fmt(x[col.stage]) : '', delivery: delivery });
+      }
+      tabs.push({ name: name, rows: rows, doneCol: XLSX.utils.encode_col(ref.s.c + col.completed), gid: GIDS[name] });
+    });
+    return tabs;
+  }
+
+  function parseSlip(wb) {
+    for (var s = 0; s < wb.SheetNames.length; s++) {
+      var g = grid(wb.Sheets[wb.SheetNames[s]] || {}), head = -1, labels = [];
+      for (var r = 0; r < Math.min(g.length, 40); r++) {
+        labels = g[r].map(function (v) { return fmt(v).toLowerCase(); });
+        if (labels.indexOf('p_name') >= 0 && labels.indexOf('batch_no') >= 0) { head = r; break; }
+      }
+      if (head < 0) continue;
+      var find = function (prefix) { for (var c = 0; c < labels.length; c++) if (labels[c].indexOf(prefix) === 0) return c; return -1; };
+      var col = { slipNo: find('trfslp'), date: find('rcv_dt'), group: find('group'), brand: find('p_name'), pack: find('pack'),
+        batch: find('batch_no'), qty: find('transfer qty'), unit: find('unit'), party: find('party'), remarks: find('remarks') };
+      var get = function (x, c) { return c >= 0 ? fmt(x[c]) : ''; };
+      var lines = [];
+      for (r = head + 1; r < g.length; r++) {
+        var x = g[r], brand = get(x, col.brand), batch = get(x, col.batch);
+        if (!brand && !batch) continue;
+        lines.push({ slipNo: get(x, col.slipNo), date: get(x, col.date), group: get(x, col.group), brand: brand, pack: get(x, col.pack),
+          batch: batch, qty: get(x, col.qty), unit: get(x, col.unit), party: get(x, col.party), remarks: get(x, col.remarks) });
+      }
+      return lines;
+    }
+    return null;
+  }
+
+  /* ---------- tracker: Google Drive, or an uploaded copy ---------- */
+  function useTrackerBytes(bytes, source) {
+    setStatus('trackerStatus', 'busy', 'Reading the tracker…');
+    return new Promise(function (resolve) { setTimeout(resolve, 30); }).then(function () {
+      var tabs = parseTracker(readWorkbook(bytes));
+      if (!tabs.length) throw { code: 'not_tracker' };
+      var rows = 0, pending = 0;
+      tabs.forEach(function (t) { t.pending = t.rows.filter(function (r) { return !M.isDone(r.completed); }).length; rows += t.rows.length; pending += t.pending; });
+      state.tracker = { tabs: tabs, loadedAt: new Date(), source: source };
+      setStatus('trackerStatus', 'ok', 'Loaded at ' + clock(state.tracker.loadedAt) + ' from ' + source + ': ' + tabs.length + ' tabs, ' +
+        num(rows) + ' orders, ' + num(pending) + ' not ticked yet.');
+      var chips = $('trackerTabs'); chips.textContent = '';
+      tabs.forEach(function (t) { chips.appendChild(el('span', { class: 'chip' }, [el('b', { text: t.name }), ' ' + num(t.rows.length)])); });
+      run();
+    });
+  }
+  function trackerFailed(msg) {
+    setStatus('trackerStatus', 'error', msg);
+    $('trackerFallback').hidden = false;
+    $('reloadBtn').disabled = !state.mcp && !state.standalone;
+  }
+
+  /* The export comes back as base64 somewhere inside the tool result; find the zip. */
+  function findWorkbook(result) {
+    var best = null, seen = [];
+    function isZip(u8) { return u8 && u8.length > 4 && u8[0] === 0x50 && u8[1] === 0x4b; }
+    function walk(v, depth) {
+      if (v == null || depth > 8) return;
+      if (typeof v === 'string') {
+        var at = v.indexOf('UEsDB');
+        if (at >= 0 && v.length - at > 400) { if (!best || v.length > best.size) best = { size: v.length, b64: v.slice(at) }; }
+        else if (v.length < 4e6 && /^\s*[{\[]/.test(v)) { try { walk(JSON.parse(v), depth + 1); } catch (e) { /* plain text */ } }
+        return;
+      }
+      if (typeof Blob !== 'undefined' && v instanceof Blob) { if (!best || v.size > best.size) best = { size: v.size, blob: v }; return; }
+      if (v instanceof ArrayBuffer) v = new Uint8Array(v);
+      if (ArrayBuffer.isView(v)) { var u = new Uint8Array(v.buffer, v.byteOffset, v.byteLength); if (isZip(u) && (!best || u.length > best.size)) best = { size: u.length, bytes: u }; return; }
+      if (typeof v !== 'object' || seen.indexOf(v) >= 0) return;
+      seen.push(v);
+      (Array.isArray(v) ? v : Object.keys(v).map(function (k) { return v[k]; })).forEach(function (c) { walk(c, depth + 1); });
+    }
+    walk(result, 0);
+    if (!best) return Promise.resolve(null);
+    if (best.bytes) return Promise.resolve(best.bytes);
+    if (best.blob) return best.blob.arrayBuffer().then(function (b) { return new Uint8Array(b); });
+    var clean = best.b64.replace(/-/g, '+').replace(/_/g, '/').replace(/[^A-Za-z0-9+/]/g, '');
+    var bin = atob(clean), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return Promise.resolve(out);
+  }
+
+  var DRIVE_ERRORS = {
+    needs_reauth: 'Google Drive needs reconnecting. Reconnect it in claude.ai Settings, Connectors, then press Reload tracker.',
+    server_not_connected: 'Google Drive is not connected for this account. Add it in claude.ai Settings, Connectors, then press Reload tracker.',
+    selection_required: 'More than one Google Drive connector is set up. Choose one when claude.ai asks, then press Reload tracker.',
+    server_not_found: 'The Google Drive connector could not be found. Add it again in claude.ai Settings, Connectors.',
+    not_in_manifest: 'This page has not been allowed to use Google Drive. Press Reload tracker and choose Allow when asked.',
+    approval_required: 'Google Drive access needs your approval. Press Reload tracker and choose Allow when asked.',
+    consent_required: 'Google Drive access needs your approval. Press Reload tracker and choose Allow when asked.',
+    blocked_by_policy: 'Your organisation does not allow this page to use Google Drive.',
+    server_unavailable: 'Google Drive did not answer. Press Reload tracker to try again.',
+    no_file: 'Google Drive answered, but without the sheet contents.',
+    not_tracker: 'That file has no tab with Brand Name, Batch and Completed columns, so it is not the tracker.'
+  };
+  function loadFromDrive(isRetry) {
+    if (!state.mcp) { trackerFailed('This view cannot reach Google Drive. Use an Excel copy of the tracker instead.'); return; }
+    $('reloadBtn').disabled = true;
+    setStatus('trackerStatus', 'busy', 'Getting the latest tracker from Google Drive…');
+    state.mcp.callTool(DRIVE, TOOL, { fileId: SHEET_ID, exportMimeType: XLSX_MIME }, { cache: false })
+      .then(findWorkbook)
+      .then(function (bytes) { if (!bytes) throw { code: 'no_file' }; return useTrackerBytes(bytes, 'Google Drive'); })
+      .then(function () { $('reloadBtn').disabled = false; })
+      .catch(function (err) {
+        var code = err && err.code;
+        if (err && err.retryable && !isRetry) {
+          setTimeout(function () { loadFromDrive(true); }, Math.min(err.retryAfterMs || 0, 15000) + 1200 + Math.random() * 800);
+          return;
+        }
+        var msg = DRIVE_ERRORS[code];
+        if (!msg && code === 'tool_error') msg = 'Google Drive could not export the sheet: ' + M.text(err.message).slice(0, 200);
+        if (!msg) msg = 'Could not load the tracker from Google Drive' + (code ? ' (' + code + ').' : '.');
+        trackerFailed(msg);
+      });
+  }
+
+  /* ---------- tracker on the website: straight from Google Sheets ---------- */
+  /* Works while the sheet is open to anyone with the link: Google then lets a browser fetch the Excel export. */
+  function loadDirect() {
+    $('reloadBtn').disabled = true;
+    setStatus('trackerStatus', 'busy', 'Getting the latest tracker from Google Sheets…');
+    return fetch(EXPORT_URL, { cache: 'no-store', credentials: 'omit' })
+      .then(function (res) { if (!res.ok) throw { code: 'sheet_blocked' }; return res.arrayBuffer(); })
+      .then(function (buf) {
+        var bytes = new Uint8Array(buf);
+        if (bytes.length < 5 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw { code: 'sheet_blocked' };
+        return useTrackerBytes(bytes, 'Google Sheets');
+      })
+      .then(function () { $('trackerFallback').hidden = true; $('reloadBtn').disabled = false; })
+      .catch(function (err) {
+        trackerFailed(err && err.code === 'not_tracker' ? DRIVE_ERRORS.not_tracker
+          : 'The tracker could not be loaded from Google Sheets. Check the internet connection and press Reload tracker. ' +
+            'If it keeps failing, the sheet may no longer be open to anyone with the link; use an Excel copy instead.');
+      });
+  }
+  function loadTracker() { return state.standalone ? loadDirect() : loadFromDrive(false); }
+
+  /* ---------- slip ---------- */
+  function handleSlipBytes(bytes, fileName) {
+    var lines;
+    try { lines = parseSlip(readWorkbook(bytes)); } catch (e) { lines = null; }
+    if (!lines) { setStatus('slipStatus', 'error', 'This file has no P_NAME and BATCH_NO columns, so it does not look like a transfer slip. Choose the FINAMAN ERP export.'); return; }
+    if (!lines.length) { setStatus('slipStatus', 'error', 'The slip has headers but no product rows.'); return; }
+    state.slip = { lines: lines, fileName: fileName || 'transfer slip', date: lines[0].date };
+    run();
+  }
+  function handleSlipFile(file) {
+    if (!file) return;
+    setStatus('slipStatus', 'busy', 'Reading ' + file.name + '…');
+    file.arrayBuffer().then(function (buf) { handleSlipBytes(new Uint8Array(buf), file.name); })
+      .catch(function () { setStatus('slipStatus', 'error', 'The file could not be read. Try choosing it again.'); });
+  }
+
+  /* ---------- matching and rendering ---------- */
+  function run() {
+    if (!state.slip) return;
+    var s = state.slip, base = s.fileName + ': ' + s.lines.length + ' products' + (s.date ? ', received ' + s.date : '') + '.';
+    if (!state.tracker) { setStatus('slipStatus', 'busy', base + ' Waiting for the tracker.'); return; }
+    state.outcome = M.matchSlip(s.lines, state.tracker.tabs);
+    state.groups = M.groupByTab(state.outcome.results);
+    setStatus('slipStatus', 'ok', base);
+    $('results').hidden = false;
+    render();
+  }
+
+  var ACTION = { tick: 'Tick', done: 'Already ticked', check: 'Check first', missing: 'Not in tracker' };
+  function tabMeta(name) { return state.tracker.tabs.filter(function (t) { return t.name === name; })[0] || {}; }
+  function cellRef(entry) { return (tabMeta(entry.match.tab).doneCol || 'R') + entry.match.row; }
+  function cellUrl(entry) {
+    var gid = tabMeta(entry.match.tab).gid;
+    return gid == null ? '' : SHEET_URL + '#gid=' + gid + '&range=' + cellRef(entry);
+  }
+
+  function render() {
+    var c = state.outcome.counts, f = state.filter;
+    var tiles = $('tiles'); tiles.textContent = '';
+    [['all', c.total, 'products on the slip'], ['tick', c.tick, 'to tick'], ['done', c.done, 'already ticked'],
+      ['check', c.check, 'to check first'], ['missing', c.missing, 'not in the tracker']].forEach(function (t) {
+      tiles.appendChild(el('button', { type: 'button', class: 'tile', 'data-filter': t[0], 'aria-pressed': String(f === t[0]),
+        onclick: function () { state.filter = t[0]; render(); } }, [el('span', { class: 'n', text: num(t[1]) }), el('span', { class: 'l', text: t[2] })]));
+    });
+
+    var host = $('tabSections'); host.textContent = '';
+    state.groups.forEach(function (g) {
+      var list = g.list.filter(function (e) { return f === 'all' || e.action === f; });
+      if (f === 'missing' || !list.length) return;
+      var parts = [];
+      if (g.counts.tick) parts.push(g.counts.tick + ' to tick');
+      if (g.counts.check) parts.push(g.counts.check + ' to check');
+      if (g.counts.done) parts.push(g.counts.done + ' already ticked');
+      var meta = tabMeta(g.tab);
+      var head = el('div', { class: 'tabhead' }, [el('h3', { text: g.tab }), el('span', { class: 'counts', text: parts.join(' · ') }),
+        meta.gid == null ? null : el('a', { href: SHEET_URL + '#gid=' + meta.gid, target: '_blank', rel: 'noopener noreferrer', text: 'Open this tab' })]);
+      var body = el('tbody');
+      list.forEach(function (e) {
+        var m = e.match, url = cellUrl(e);
+        var cell = url ? el('a', { class: 'cell', href: url, target: '_blank', rel: 'noopener noreferrer', text: cellRef(e), title: 'Open ' + g.tab + ' at ' + cellRef(e) })
+          : el('span', { class: 'cell', text: cellRef(e) });
+        var slipCell = el('td');
+        e.lines.forEach(function (l) {
+          slipCell.appendChild(el('div', { class: 'stack' }, [el('span', { class: 'name', text: l.brand }), el('span', { class: 'mono', text: l.batch }),
+            el('span', { class: 'small muted', text: [l.party, l.slipNo ? 'slip ' + l.slipNo : ''].filter(Boolean).join(' · ') })]));
+        });
+        var notes = e.notes.slice();
+        if (e.lines.length > 1) notes.push(e.lines.length + ' slip lines point to this row.');
+        body.appendChild(el('tr', { 'data-action': e.action }, [
+          el('td', null, [cell]),
+          el('td', null, [el('span', { class: 'pill', 'data-action': e.action, text: ACTION[e.action] })]),
+          el('td', null, [el('div', { class: 'stack' }, [el('span', { class: 'name', text: m.brand || '(no brand)' }), el('span', { class: 'mono', text: m.batch || 'no batch' }),
+            el('span', { class: 'small muted', text: m.company })])]),
+          slipCell,
+          el('td', { class: 'note', text: notes.join(' ') })
+        ]));
+      });
+      host.appendChild(el('section', { class: 'tab' }, [head, el('div', { class: 'tablewrap' }, [el('table', null, [
+        el('colgroup', null, ['c-cell', 'c-action', 'c-tracker', 'c-slip', ''].map(function (c) { return el('col', c ? { class: c } : null); })),
+        el('thead', null, [el('tr', null, ['Cell', 'Action', 'In the tracker', 'On the transfer slip', 'Note'].map(function (h) { return el('th', { text: h }); }))]), body])])]));
+    });
+    if (!host.children.length && f !== 'missing' && f !== 'all') host.appendChild(el('div', { class: 'tab' }, [el('p', { class: 'empty', text: 'Nothing in this group for this slip.' })]));
+
+    var missing = state.outcome.results.filter(function (r) { return r.status === 'missing'; });
+    $('missingSection').hidden = !(f === 'all' || f === 'missing') || !missing.length;
+    $('missingCount').textContent = missing.length + ' slip products with no matching brand and batch in any tab';
+    var mb = $('missingBody'); mb.textContent = '';
+    missing.forEach(function (r) {
+      var l = r.line;
+      var hints = r.hints.length ? el('ul', { class: 'hints' }, r.hints.map(function (h) { return el('li', { text: h }); }))
+        : el('span', { class: 'note', text: 'No trace of this brand, batch or party in the tracker.' });
+      mb.appendChild(el('tr', { 'data-action': 'missing' }, [el('td', { class: 'mono', text: l.slipNo }), el('td', { class: 'name', text: l.brand }),
+        el('td', { class: 'mono', text: l.batch }), el('td', { class: 'small', text: l.party }), el('td', null, [hints])]));
+    });
+  }
+
+  /* ---------- export ---------- */
+  var HEAD_FOUND = ['Tab', 'Row', 'Cell', 'Action', 'Tracker brand', 'Tracker batch', 'Tracker party', 'Completed now', 'Slip product', 'Slip batch', 'Slip party', 'Slip no.', 'Transfer qty', 'Note', 'Link'];
+  var HEAD_MISSING = ['Slip no.', 'Product', 'Batch', 'Party', 'Group', 'Transfer qty', 'Where to look'];
+  function exportRows() {
+    var found = [], missing = [];
+    state.groups.forEach(function (g) {
+      g.list.forEach(function (e) {
+        var m = e.match, join = function (k) { return e.lines.map(function (l) { return l[k]; }).filter(Boolean).join(' / '); };
+        found.push([g.tab, m.row, cellRef(e), ACTION[e.action], m.brand, m.batch, m.company, m.completed || 'blank', join('brand'), join('batch'), join('party'), join('slipNo'), join('qty'), e.notes.join(' '), cellUrl(e)]);
+      });
+    });
+    state.outcome.results.forEach(function (r) {
+      if (r.status === 'missing') missing.push([r.line.slipNo, r.line.brand, r.line.batch, r.line.party, r.line.group, r.line.qty, r.hints.join('; ')]);
+    });
+    return { found: found, missing: missing };
+  }
+  function exportName() {
+    var d = (state.slip.date || '').replace(/\//g, '-');
+    if (!d) { var n = new Date(); d = pad(n.getDate()) + '-' + pad(n.getMonth() + 1) + '-' + n.getFullYear(); }
+    return 'Transfer slip check ' + d + '.xlsx';
+  }
+  function buildXlsx() {
+    var rows = exportRows(), wb = XLSX.utils.book_new();
+    var a = XLSX.utils.aoa_to_sheet([HEAD_FOUND].concat(rows.found));
+    a['!cols'] = [18, 7, 8, 14, 26, 14, 30, 13, 26, 14, 30, 10, 11, 46, 40].map(function (w) { return { wch: w }; });
+    rows.found.forEach(function (r, i) { if (r[14]) { var ref = XLSX.utils.encode_cell({ r: i + 1, c: 14 }); a[ref].l = { Target: r[14] }; a[ref].v = 'Open ' + r[2]; } });
+    XLSX.utils.book_append_sheet(wb, a, 'Where to tick');
+    var b = XLSX.utils.aoa_to_sheet([HEAD_MISSING].concat(rows.missing));
+    b['!cols'] = [10, 28, 14, 34, 12, 11, 80].map(function (w) { return { wch: w }; });
+    XLSX.utils.book_append_sheet(wb, b, 'Not in tracker');
+    return XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
+  }
+  function toolMsg(t) { $('toolMsg').textContent = t; }
+  function download() {
+    if (!state.outcome) return;
+    var name = exportName(), blob = new Blob([buildXlsx()], { type: XLSX_MIME });
+    if (state.downloads) {
+      state.downloads.save({ filename: name, data: blob }).then(function () { toolMsg('Saved ' + name + '.'); }).catch(function (err) {
+        var code = err && err.code;
+        toolMsg(code === 'declined' ? 'Download cancelled.' : code === 'rate_limited' ? 'A save is already open. Finish it, then try again.'
+          : 'This view cannot save files. Use Copy table and paste into Excel.');
+      });
+    } else if (state.standalone) {
+      var a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.appendChild(a); a.click(); a.remove();
+      toolMsg('Saved ' + name + '.');
+    }
+  }
+  function copyTable() {
+    if (!state.outcome) return;
+    var rows = exportRows(), clean = function (v) { return String(v == null ? '' : v).replace(/[\t\n\r]+/g, ' '); };
+    var tsv = [HEAD_FOUND].concat(rows.found).concat([[], ['NOT IN THE TRACKER'], HEAD_MISSING]).concat(rows.missing)
+      .map(function (r) { return r.map(clean).join('\t'); }).join('\n');
+    var done = function () { toolMsg('Copied. Paste into Excel or Google Sheets.'); }, fail = function () { toolMsg('Copying was blocked in this view.'); };
+    try { navigator.clipboard.writeText(tsv).then(done, fail); } catch (e) { fail(); }
+  }
+
+  /* ---------- wiring ---------- */
+  $('reloadBtn').addEventListener('click', loadTracker);
+  $('downloadBtn').addEventListener('click', download);
+  $('copyBtn').addEventListener('click', copyTable);
+  $('slipFile').addEventListener('change', function (e) { handleSlipFile(e.target.files[0]); e.target.value = ''; });
+  $('trackerFile').addEventListener('change', function (e) {
+    var file = e.target.files[0]; if (!file) return;
+    file.arrayBuffer().then(function (buf) { return useTrackerBytes(new Uint8Array(buf), file.name); })
+      .catch(function (err) { trackerFailed(DRIVE_ERRORS[err && err.code] || 'That file could not be read as an Excel workbook.'); });
+    e.target.value = '';
+  });
+  var zone = $('dropzone');
+  ['dragenter', 'dragover'].forEach(function (t) { zone.addEventListener(t, function (e) { e.preventDefault(); zone.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (t) { zone.addEventListener(t, function (e) { e.preventDefault(); zone.classList.remove('over'); }); });
+  zone.addEventListener('drop', function (e) { handleSlipFile(e.dataTransfer && e.dataTransfer.files[0]); });
+
+  if (state.standalone) {
+    $('downloadBtn').hidden = false;
+    loadDirect();
+  } else {
+    window.claude.use('downloads').then(function (d) { state.downloads = d; $('downloadBtn').hidden = !d; }).catch(function () {});
+    window.claude.use('mcp').then(function (mcp) { state.mcp = mcp; loadFromDrive(false); }).catch(function () { loadFromDrive(false); });
+  }
+
+  window.TransferSlipCheck = { state: state, loadDirect: loadDirect, useTrackerBytes: useTrackerBytes, handleSlipBytes: handleSlipBytes, findWorkbook: findWorkbook, buildXlsx: buildXlsx };
+})();
+</script>
+</body>
+</html>
